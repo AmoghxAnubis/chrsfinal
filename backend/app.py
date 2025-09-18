@@ -36,9 +36,9 @@ app = Flask(__name__)
 CORS(app)  # Enable CORS for all routes
 
 # Initialize Gemini API
-GEMINI_API_KEY = "AIzaSyCf8gvsefTQSLxVAV5hcn2ysHxKB9LXyoc"
+GEMINI_API_KEY = "AIzaSyBDxy5vSWOm564yE3QSBqdRImhUoBvPUF8"
 genai.configure(api_key=GEMINI_API_KEY)
-model = GenerativeModel("gemini-2.5-pro-exp-03-25")
+model = GenerativeModel("gemini-1.5-pro")
 
 # Cache configuration
 CACHE_DIR = "gemini_cache"
@@ -235,7 +235,7 @@ class DrugGenerator:
         """Train VAE with enhanced parameters"""
         print("Loading training data...")
         selfies_list = []
-        
+
         for name in tqdm(self.training_compounds, desc="Loading Compounds"):
             try:
                 compounds = pcp.get_compounds(name, 'name')
@@ -249,9 +249,39 @@ class DrugGenerator:
             except Exception as e:
                 logger.warning(f"Failed to process {name}: {e}")
                 continue
-        
+
+        # Fallback to hardcoded SMILES if insufficient data
         if len(selfies_list) < 10:
-            raise ValueError("Insufficient valid training data")
+            logger.warning("Using fallback training data due to insufficient PubChem data")
+            fallback_smiles = [
+                'CC(=O)OC1=CC=CC=C1C(O)=O',  # Aspirin
+                'CC(C)CC1=CC=C(C=C1)C(C)C(O)=O',  # Ibuprofen
+                'CC1=C(C2=CC=CC=C2N1)CC(O)=O',  # Naproxen
+                'CN1C=NC2=C1C(=O)N(C(=O)N2C)C',  # Caffeine
+                'CCN(CC)CCOC(=O)C1=CC=C(N)C=C1',  # Procaine
+                'CN1C2=C(C=CC=C2)N(C1=O)C',  # Theophylline
+                'CC1=CC=C(C=C1)S(=O)(=O)NC(=O)NC2=CC=C(C=C2)OC',  # Glibenclamide
+                'CC1=C(C(=O)O)N2C(S1)C(C2=O)NC(=O)C3=CC=CO3',  # Ampicillin
+                'CC1=NC=C(C=C1)C(=O)O',  # Nicotinic acid
+                'C1=CC=C(C=C1)C(=O)O',  # Benzoic acid
+                'CC(=O)NC1=CC=C(C=C1)O',  # Paracetamol
+                'CN(C)CCC1=CNC2=C1C=C(C=C2)OC',  # Serotonin
+                'C1=CC=C2C(=C1)C(=O)C3=CC=CC=C3O2',  # Flavone
+                'C1=CC=C(C=C1)CC(C(=O)O)N',  # Phenylalanine
+                'C1=CC=C(C=C1)C(=O)C2=CC=CC=C2',  # Benzophenone
+            ]
+            for smiles in fallback_smiles:
+                try:
+                    mol = Chem.MolFromSmiles(smiles)
+                    if mol and '.' not in smiles:
+                        selfies = sf.encoder(smiles)
+                        if Chem.MolFromSmiles(sf.decoder(selfies)):
+                            selfies_list.append(selfies)
+                except Exception:
+                    continue
+
+        if len(selfies_list) < 5:
+            raise ValueError("Insufficient valid training data even with fallback")
         
         print(f"\nPreparing training data from {len(selfies_list)} compounds...")
         X = self._encode_data(selfies_list)
